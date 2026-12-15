@@ -187,7 +187,7 @@ function splitRawPatches(diffOutput: string): string[] {
 	while (start !== -1) {
 		const next = findNextDiffMarker(diffOutput, start + 1);
 		const segment = next === -1 ? diffOutput.slice(start) : diffOutput.slice(start, next);
-		patches.push(segment.trimEnd());
+		patches.push(segment.replace(/(?:\r?\n)+$/, ""));
 		start = next;
 	}
 
