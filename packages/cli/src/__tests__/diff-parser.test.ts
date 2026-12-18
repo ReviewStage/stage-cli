@@ -259,6 +259,128 @@ index 111222..333444 100644
 	});
 });
 
+describe("parseGitDiff — trailing blank context lines", () => {
+	const TRAILING_BLANK_HUNK = [
+		"diff --git a/src/a.ts b/src/a.ts",
+		"index abc1234..def5678 100644",
+		"--- a/src/a.ts",
+		"+++ b/src/a.ts",
+		"@@ -1,5 +1,5 @@",
+		"-const a = 1;",
+		"+const a = 2;",
+		" const b = 3;",
+		" ",
+		" ",
+		" ",
+	];
+
+	it("keeps trailing blank context lines in the last hunk of a single-file diff", () => {
+		const [file] = parseGitDiff(TRAILING_BLANK_HUNK.join("\n"));
+		const hunk = file?.hunks[0];
+
+		expect(hunk?.lines).toHaveLength(6);
+		expect(hunk?.lines.slice(-3)).toEqual([
+			{ type: "context", content: "", oldLineNumber: 3, newLineNumber: 3 },
+			{ type: "context", content: "", oldLineNumber: 4, newLineNumber: 4 },
+			{ type: "context", content: "", oldLineNumber: 5, newLineNumber: 5 },
+		]);
+		expect(hunk?.oldLines).toBe(5);
+		expect(hunk?.newLines).toBe(5);
+	});
+
+	it("keeps trailing blank context lines when a diff --git marker follows", () => {
+		const second = [
+			"diff --git a/src/b.ts b/src/b.ts",
+			"index 1111111..2222222 100644",
+			"--- a/src/b.ts",
+			"+++ b/src/b.ts",
+			"@@ -1 +1 @@",
+			"-x",
+			"+y",
+		];
+		const files = parseGitDiff([...TRAILING_BLANK_HUNK, ...second].join("\n"));
+
+		expect(files).toHaveLength(2);
+		expect(files[0]?.hunks[0]?.lines).toHaveLength(6);
+		expect(files[0]?.patch?.endsWith("\n \n \n ")).toBe(true);
+		expect(files[1]?.path).toBe("src/b.ts");
+		expect(files[1]?.hunks[0]?.lines).toHaveLength(2);
+	});
+
+	it("keeps a trailing blank context line in CRLF diffs", () => {
+		const crlf = [
+			"diff --git a/src/a.ts b/src/a.ts",
+			"--- a/src/a.ts",
+			"+++ b/src/a.ts",
+			"@@ -1,3 +1,3 @@",
+			"-one",
+			"+uno",
+			" two",
+			" ",
+		].join("\r\n");
+		const [file] = parseGitDiff(`${crlf}\r\n`);
+		const lines = file?.hunks[0]?.lines;
+
+		expect(lines).toHaveLength(4);
+		expect(lines?.at(-1)?.type).toBe("context");
+		expect(file?.patch?.endsWith("\r\n ")).toBe(true);
+	});
+
+	it("keeps the content CR of a blank context line in a Git-generated CRLF-file patch", () => {
+		// Git ends records with a bare "\n"; the "\r" is part of the file's content.
+		const gitPatch = [
+			"diff --git a/src/a.ts b/src/a.ts",
+			"index abc1234..def5678 100644",
+			"--- a/src/a.ts",
+			"+++ b/src/a.ts",
+			"@@ -1,3 +1,3 @@",
+			"-one\r",
+			"+uno\r",
+			" two\r",
+			" \r",
+		].join("\n");
+		const [file] = parseGitDiff(`${gitPatch}\n`);
+
+		expect(file?.patch).toBe(gitPatch);
+		expect(file?.hunks[0]?.lines).toHaveLength(4);
+		expect(file?.hunks[0]?.lines.at(-1)).toEqual({
+			type: "context",
+			content: "\r",
+			oldLineNumber: 3,
+			newLineNumber: 3,
+		});
+	});
+
+	it("keeps the content CR when a diff --git marker follows a CRLF-file patch", () => {
+		const first = [
+			"diff --git a/src/a.ts b/src/a.ts",
+			"--- a/src/a.ts",
+			"+++ b/src/a.ts",
+			"@@ -1,2 +1,2 @@",
+			"-one\r",
+			"+uno\r",
+			" \r",
+		].join("\n");
+		const second = [
+			"diff --git a/src/b.ts b/src/b.ts",
+			"--- a/src/b.ts",
+			"+++ b/src/b.ts",
+			"@@ -1 +1 @@",
+			"-x",
+			"+y",
+		].join("\n");
+		const files = parseGitDiff(`${first}\n${second}\n`);
+
+		expect(files[0]?.patch).toBe(first);
+		expect(files[1]?.patch).toBe(second);
+	});
+
+	it("still strips trailing newlines from the stored patch", () => {
+		const [file] = parseGitDiff(`${ADDED_FILE_DIFF}\n\n`);
+		expect(file?.patch).toBe(ADDED_FILE_DIFF);
+	});
+});
+
 describe("symlink detection", () => {
 	it("detects a new symlink and extracts the target", () => {
 		const diff = `diff --git a/link b/link
