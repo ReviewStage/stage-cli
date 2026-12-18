@@ -180,6 +180,17 @@ function findNextDiffMarker(text: string, startIndex: number): number {
 	return -1;
 }
 
+/**
+ * Drops the line breaks after a file's last record without touching the record itself.
+ * A blank context line is a lone " ", and Git ends records with a bare "\n", so a "\r"
+ * before it belongs to the file's content and must survive. A segment with no bare "\n"
+ * was not written by Git (every line ends in "\r\n"), so there "\r\n" is the terminator.
+ */
+function stripTrailingLineBreaks(segment: string): string {
+	const crlfTerminated = !/(?<!\r)\n/.test(segment);
+	return segment.replace(crlfTerminated ? /(?:\r\n)+$/ : /\n+$/, "");
+}
+
 function splitRawPatches(diffOutput: string): string[] {
 	const patches: string[] = [];
 	let start = findNextDiffMarker(diffOutput, 0);
@@ -187,7 +198,7 @@ function splitRawPatches(diffOutput: string): string[] {
 	while (start !== -1) {
 		const next = findNextDiffMarker(diffOutput, start + 1);
 		const segment = next === -1 ? diffOutput.slice(start) : diffOutput.slice(start, next);
-		patches.push(segment.replace(/(?:\r?\n)+$/, ""));
+		patches.push(stripTrailingLineBreaks(segment));
 		start = next;
 	}
 
